@@ -977,26 +977,36 @@ function compressImage(file, maxSide, quality){
 
 /* ================= AI 智能识别 ================= */
 const AI_PRESETS = {
-  relay:     { name:'共用中转（家人免 Key）', base:'', model:'qwen3-vl-plus' },
+  relay:     { name:'共用中转（家人免 Key）', base:'https://homework-relay-qhtpqstben.cn-hangzhou.fcapp.run', model:'qwen3-vl-plus' },
   dashscope: { name:'阿里通义 qwen3-vl-plus（推荐）', base:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen3-vl-plus' },
   ark:       { name:'火山方舟 · 豆包视觉',           base:'https://ark.cn-beijing.volces.com/api/v3', model:'' },
   custom:    { name:'自定义（OpenAI 兼容接口）',      base:'', model:'' }
 };
 
 function getAI(){
-  try { return JSON.parse(localStorage.getItem('hw_ai') || '{}') || {}; } catch(e){ return {}; }
+  let c = {};
+  try { c = JSON.parse(localStorage.getItem('hw_ai') || '{}') || {}; } catch(e){ c = {}; }
+  if (!c.provider) {
+    c.provider = 'relay';
+    c.base = AI_PRESETS.relay.base;
+    c.model = AI_PRESETS.relay.model;
+    if (!c.key) c.key = '';
+  }
+  return c;
 }
 function saveAI(c){ try { localStorage.setItem('hw_ai', JSON.stringify(c)); } catch(e){} }
-function aiReady(){ const c = getAI(); return !!(c.key && c.base && c.model); }
+function aiReady(){ const c = getAI(); if (!c.base || !c.model) return false; return c.provider === 'relay' ? true : !!c.key; }
 
 function aiChat(messages, timeoutMs){
   const c = getAI();
-  if (!c.key || !c.base || !c.model) return Promise.reject(new Error('还没配置识别服务'));
+  if (!c.base || !c.model || (c.provider !== 'relay' && !c.key)) return Promise.reject(new Error('还没配置识别服务'));
+  const hdr = { 'Content-Type': 'application/json' };
+  if (c.key) hdr['Authorization'] = 'Bearer ' + c.key;
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeoutMs || 60000);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs || 90000);
   return fetch(c.base.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+    headers: hdr,
     body: JSON.stringify({ model: c.model, messages: messages, temperature: 0.2, max_tokens: 2200 }),
     signal: ctl.signal
   }).then(res => {
@@ -1977,11 +1987,10 @@ function openAISetup(){
 function buildAISheet(){
   const c = getAI();
   const known = !!(c.provider && AI_PRESETS[c.provider]);
-  const cur = known ? c.provider : 'dashscope';
+  const cur = known ? c.provider : 'relay';
   const p = AI_PRESETS[cur];
-  let h = '<div class="gd-tip">批改作业、自动认学科都要用 AI 视觉模型，这里填一次之后就不用再管。<br>' +
-    '<b>有中转地址</b>（家人、朋友都能用，谁都不用填 Key）：选「共用中转」，填地址和口令。<br>' +
-    '<b>没中转</b>：选阿里通义，去 bailian.console.aliyun.com 申请 Key；模型名报「404 不存在」就点「读取可用模型」。<br>' +
+  let h = '<div class="gd-tip">批改作业、自动认学科要用 AI 视觉模型。<b>默认已经接好共用服务，直接用就行，什么都不用填。</b><br>' +
+    '只有你自己想换成自己的账号时，才需要动这里：选阿里通义，去 bailian.console.aliyun.com 申请 Key；模型名报「404 不存在」就点「读取可用模型」。<br>' +
     'Key 只存在这台设备的浏览器里。</div>';
   h += '<div class="field"><label>服务商</label><div class="chips" id="ai-prov">' +
     Object.keys(AI_PRESETS).map(k => '<button class="chip ' + (cur === k ? 'on' : '') + '" data-v="' + k + '">' + AI_PRESETS[k].name + '</button>').join('') + '</div></div>';
@@ -1989,7 +1998,7 @@ function buildAISheet(){
   h += '<div class="field"><label>模型名</label><input class="inp" id="ai-model" value="' + esc((known && c.model) || p.model) + '" placeholder="' + esc(p.model || '模型名') + '">' +
     '<button class="btn btn-ghost btn-block" data-act="ai-models" style="margin-top:8px">读取这个 Key 能用的模型</button>' +
     '<div id="ai-models-out"></div></div>';
-  h += '<div class="field"><label>API Key</label><input class="inp" id="ai-key" type="password" autocomplete="off" value="' + esc(c.key || '') + '" placeholder="把申请到的 Key 粘在这里"></div>';
+  h += '<div class="field"><label>API Key</label><input class="inp" id="ai-key" type="password" autocomplete="off" value="' + esc(c.key || '') + '" placeholder="用共用中转就空着；自己申请 Key 才填这里"></div>';
   h += '<div class="field"><button class="btn btn-ghost btn-block" data-act="ai-test">测一下能不能用</button></div>';
   h += '<div id="ai-test-out"></div>';
   h += '<div class="sheet-foot"><button class="btn btn-primary" data-act="ai-save" style="flex:1">保存</button></div>';
